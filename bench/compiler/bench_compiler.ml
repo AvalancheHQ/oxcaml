@@ -14,7 +14,7 @@
    - [library]: builds of libraries vendored in the repository, compiling
      their modules in dependency order as a build system would: type-checking
      only, then the whole native pipeline (Flambda 2, the backend and the
-     internal assembler) at several optimization levels. *)
+     assembler) at several optimization levels. *)
 
 let rec find_repository_root dir =
   if Sys.file_exists (Filename.concat dir ".git")
@@ -249,7 +249,10 @@ let configure library build =
    | Typecheck -> Clflags.stop_after := Some Clflags.Compiler_pass.Typing
    | Native set_optimization_level ->
      Clflags.stop_after := None;
-     Oxcaml_flags.internal_assembler := true;
+     (* Only amd64 has an internal assembler: elsewhere, [as] runs in a
+        child process, outside of what simulation measures. *)
+     Oxcaml_flags.internal_assembler
+       := String.equal Config.architecture "amd64";
      set_optimization_level ());
   output_dir
 
