@@ -37,5 +37,7 @@ val group : string -> t list -> t
     benchmarks are identified by the path of their file in the repository.
     A relative [file] is relative to the root of the repository, so compile
     the benchmarks from there (as dune does). The command-line arguments,
-    if any, select the benchmarks whose name contains one of them. *)
+    if any, select the benchmarks whose name contains one of them. With
+    [--list] as the first argument, the selected benchmarks are printed
+    instead of run. *)
 val main : file:string -> t list -> unit

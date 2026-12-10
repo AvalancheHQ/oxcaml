@@ -388,7 +388,7 @@ let selected filters { uri; _ } =
   | [] -> true
   | filters -> List.exists (contains uri) filters
 
-let main ~file benchmarks =
+let run benchmarks =
   if not (Hooks.init ()) then failwith "codspeed: failed to initialize";
   let instrumented = Hooks.is_instrumented () in
   let mode =
@@ -403,13 +403,6 @@ let main ~file benchmarks =
     ignore (Hooks.set_environment "ocaml" "version" Sys.ocaml_version);
     ignore (Hooks.write_environment ())
   end;
-  let prefix = repository_relative_path file in
-  let filters = List.tl (Array.to_list Sys.argv) in
-  let benchmarks =
-    List.fold_left (flatten ~prefix) [] benchmarks
-    |> List.rev
-    |> List.filter (selected filters)
-  in
   let results =
     List.filter_map
       (fun b ->
@@ -418,3 +411,19 @@ let main ~file benchmarks =
   in
   if mode = Walltime then write_walltime_results results;
   Hooks.deinit ()
+
+let main ~file benchmarks =
+  let prefix = repository_relative_path file in
+  let list, filters =
+    match List.tl (Array.to_list Sys.argv) with
+    | "--list" :: filters -> true, filters
+    | filters -> false, filters
+  in
+  let benchmarks =
+    List.fold_left (flatten ~prefix) [] benchmarks
+    |> List.rev
+    |> List.filter (selected filters)
+  in
+  if list
+  then List.iter (fun { uri; _ } -> print_endline uri) benchmarks
+  else run benchmarks

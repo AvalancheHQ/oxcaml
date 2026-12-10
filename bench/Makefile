@@ -43,8 +43,14 @@ EXES := $(BENCHMARKS:%=$(BUILD)/%.exe)
 .SECONDARY:
 all: $(EXES)
 
+# Each benchmark runs in its own process, so that the state a benchmark
+# leaves behind (such as memory the compiler retains) cannot affect others.
 run: $(EXES)
-	@for exe in $(EXES); do $$exe $(BENCH_FILTER) || exit 1; done
+	@for exe in $(EXES); do \
+	  for uri in $$($$exe --list $(BENCH_FILTER)); do \
+	    $$exe "$$uri" || exit 1; \
+	  done; \
+	done
 
 clean:
 	rm -rf $(BUILD)
@@ -76,12 +82,14 @@ $(BUILD)/codspeed.cmx: codspeed/codspeed.ml $(BUILD)/codspeed.cmi
 $(BUILD)/%.cmx: runtime/%.ml $(BUILD)/codspeed.cmx
 	$(COMPILE) -c -o $(CURDIR)/$@ bench/$<
 
+COMPILER_LIBS = -I +compiler-libs -I +unix
+
 $(BUILD)/bench_compiler.cmx: compiler/bench_compiler.ml $(BUILD)/codspeed.cmx
-	$(COMPILE) -I +compiler-libs -c -o $(CURDIR)/$@ bench/$<
+	$(COMPILE) $(COMPILER_LIBS) -c -o $(CURDIR)/$@ bench/$<
 
 $(BUILD)/%.exe: $(BUILD)/%.cmx $(CODSPEED)
 	$(OCAMLOPT) $(OCAMLOPTFLAGS) -o $@ $(CODSPEED) $<
 
 $(BUILD)/bench_compiler.exe: $(BUILD)/bench_compiler.cmx $(CODSPEED)
-	$(OCAMLOPT) $(OCAMLOPTFLAGS) -I +compiler-libs -o $@ \
-	  ocamlcommon.cmxa ocamlfrontend.cmxa $(CODSPEED) $<
+	$(OCAMLOPT) $(OCAMLOPTFLAGS) $(COMPILER_LIBS) -o $@ unix.cmxa \
+	  ocamlcommon.cmxa ocamlfrontend.cmxa ocamloptcomp.cmxa $(CODSPEED) $<

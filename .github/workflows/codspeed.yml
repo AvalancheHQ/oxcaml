@@ -73,12 +73,13 @@ jobs:
       - name: Build the benchmarks
         run: make -C bench
 
-      # The compiler benchmarks type-check programs against the standard
-      # library, so its interfaces are shipped with the benchmarks.
+      # The compiler benchmarks compile programs against the installed
+      # libraries, so their interfaces and their .cmx files, read for
+      # cross-module optimization, are shipped with the benchmarks.
       - name: Package the benchmarks
         run: |
           find bench/_build -name '*.exe' > files
-          find _install/lib/ocaml -name '*.cmi' >> files
+          find _install/lib/ocaml -name '*.cmi' -o -name '*.cmx' >> files
           tar -cf benchmarks.tar -T files
 
       - name: Upload the benchmarks
@@ -126,6 +127,7 @@ jobs:
           run: |
             set -e
             export OCAMLLIB="$PWD/_install/lib/ocaml"
-            bench/_build/bench_runtime.exe
-            bench/_build/bench_oxcaml.exe
-            bench/_build/bench_compiler.exe
+            # One process per benchmark: see the run target of bench/Makefile.
+            for exe in bench/_build/bench_*.exe; do
+              for uri in $("$exe" --list); do "$exe" "$uri"; done
+            done
