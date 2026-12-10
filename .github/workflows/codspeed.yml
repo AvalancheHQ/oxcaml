@@ -1,0 +1,112 @@
+# CYBERSECURITY WARNING: DO NOT give workflows write permission to any source code repo.
+# If you want this functionality, ask for help from a subset of:
+# @jvanburen @glittershark @mshinwell
+name: codspeed
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the benchmarks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the OxCaml repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+
+      - name: Pretend we're running in a container (makes setup-ocaml go faster)
+        run: sudo touch /.dockerenv
+        # makes setup-ocaml skip apt-get, which is slow on first invocation
+
+      - name: Set up Opam
+        uses: ocaml/setup-ocaml@93303b622b2522e4411e295f9e77411a24912ac7 # v3.9.0
+        with:
+          ocaml-compiler: oxcaml-ci-deps.5.4.0-with-ocaml.5.4.0-with-ocamlformat.0.29.0
+          opam-repositories: |
+            local: file://${{ github.workspace }}/tools/ci/local-opam
+            default: https://github.com/ocaml/opam-repository.git
+          opam-disable-sandboxing: true
+          opam-pin: false
+
+      - name: Set up Opam environment
+        run: |
+          opam env --set-root --set-switch --shell=cmd | sed -n 's/^set //p' | tee -a "$GITHUB_ENV"
+
+      - name: Configure OxCaml
+        run: |
+          autoconf
+          ./configure --prefix="$GITHUB_WORKSPACE/_install"
+
+      - name: Build and install OxCaml
+        run: make install
+
+      - name: Build the benchmarks
+        run: make -C bench
+
+      # The compiler benchmarks type-check programs against the standard
+      # library, so its interfaces are shipped with the benchmarks.
+      - name: Package the benchmarks
+        run: |
+          find bench/_build -name '*.exe' > files
+          find _install/lib/ocaml -name '*.cmi' >> files
+          tar -cf benchmarks.tar -T files
+
+      - name: Upload the benchmarks
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: benchmarks
+          path: benchmarks.tar
+          retention-days: 1
+
+  benchmarks:
+    name: Run the benchmarks (${{ matrix.mode }})
+    needs: build
+    runs-on: ${{ matrix.runs-on }}
+    permissions:
+      contents: read
+      id-token: write # authenticates the upload of the results to CodSpeed
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: simulation
+            runs-on: ubuntu-latest
+          - mode: walltime
+            runs-on: codspeed-macro
+    steps:
+      - name: Checkout the OxCaml repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the benchmarks
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: benchmarks
+
+      - name: Unpack the benchmarks
+        run: tar -xf benchmarks.tar
+
+      - name: Run the benchmarks
+        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
+        with:
+          mode: ${{ matrix.mode }}
+          run: |
+            set -e
+            export OCAMLLIB="$PWD/_install/lib/ocaml"
+            bench/_build/bench_runtime.exe
+            bench/_build/bench_oxcaml.exe
+            bench/_build/bench_compiler.exe

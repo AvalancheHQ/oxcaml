@@ -1,0 +1,3 @@
+[submodule "bench/codspeed/instrument-hooks"]
+	path = bench/codspeed/instrument-hooks
+	url = https://github.com/CodSpeedHQ/instrument-hooks
