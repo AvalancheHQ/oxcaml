@@ -153,7 +153,8 @@ let dependencies path =
   Depend.String.Set.elements !Depend.free_structure_names
 
 (* The source files of [library], ordered so that every file comes after the
-   interfaces it depends on. *)
+   interfaces it depends on and, for an implementation, after the
+   implementations whose .cmx it reads, as dune orders them. *)
 let build_order { dir; exclude; _ } =
   let dir = in_repository dir in
   let files =
@@ -176,15 +177,23 @@ let build_order { dir; exclude; _ } =
     | None ->
       List.find_opt (fun file -> String.equal (module_name file) name) files
   in
+  let implementation name =
+    List.find_opt
+      (fun file ->
+        (not (is_interface file)) && String.equal (module_name file) name)
+      files
+  in
   let prerequisites file =
     let own = module_name file in
-    let own_interface = if is_interface file then None else interface own in
     let deps =
-      dependencies file
-      |> List.filter (fun name -> not (String.equal name own))
-      |> List.filter_map cmi_source
+      dependencies file |> List.filter (fun name -> not (String.equal name own))
     in
-    Option.to_list own_interface @ deps
+    if is_interface file
+    then List.filter_map cmi_source deps
+    else
+      Option.to_list (interface own)
+      @ List.filter_map cmi_source deps
+      @ List.filter_map implementation deps
   in
   let visited = Hashtbl.create 16 in
   let order = ref [] in
