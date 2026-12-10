@@ -84,4 +84,4 @@ $(BUILD)/%.exe: $(BUILD)/%.cmx $(CODSPEED)
 
 $(BUILD)/bench_compiler.exe: $(BUILD)/bench_compiler.cmx $(CODSPEED)
 	$(OCAMLOPT) $(OCAMLOPTFLAGS) -I +compiler-libs -o $@ \
-	  ocamlcommon.cmxa $(CODSPEED) $<
+	  ocamlcommon.cmxa ocamlfrontend.cmxa $(CODSPEED) $<
