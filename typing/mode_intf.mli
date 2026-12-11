@@ -351,8 +351,8 @@ module type S = sig
   (* CR-someday zqian: find a better stroy to erase bounds (and hints) that incorporates
      into [disallow_*]. *)
 
-  (** Remove hints from all variables that have been created. See the comments
-      on [erase_hint] in [Solver_intf] for details. *)
+  (** Remove hints from all variables that have been created since the last
+      call. See the comments on [erase_hint] in [Solver_intf] for details. *)
   val erase_hints : unit -> unit
 
   (** Resets the counter allocating the (negative) ids of persistent copies of
