@@ -243,8 +243,8 @@ module type Solver_mono = sig
   (** Create a new mode variable of the full range at given level. *)
   val newvar : 'a obj -> int -> ('a, 'l * 'r) mode
 
-  (** Remove hints from all vars that have been created. This doesn't affect
-      hints that were applied on top of vars. For example:
+  (** Remove hints from all vars that have been created since the last call.
+      This doesn't affect hints that were applied on top of vars. For example:
 
       let m = newvar () in submode m (apply ~hint:hint0 g n); let m' = apply
       ~hint:hint1 f m in erase_hints ()

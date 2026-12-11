@@ -1784,7 +1784,9 @@ module Solver_mono (H : Hint) (C : Lattices_mono) = struct
     v.vlower <- VarMap.map unhint_morphvar v.vlower;
     v.vupper <- VarMap.map unhint_morphvar v.vupper
 
-  let erase_hints () = List.iter (fun (Var v) -> unhint_var v) !vars
+  let erase_hints () =
+    List.iter (fun (Var v) -> unhint_var v) !vars;
+    vars := []
 
   type ('a, 'd) hint_raw = ('a, 'd) Comp_hint.t
 
