@@ -22,7 +22,7 @@
 ROOTDIR := $(abspath $(CURDIR)/..)
 OCAMLOPT ?= $(ROOTDIR)/_install/bin/ocamlopt.opt
 OCAMLOPTFLAGS ?= -g
-BENCHMARKS ?= bench_runtime bench_oxcaml bench_compiler
+BENCHMARKS ?= bench_runtime bench_oxcaml bench_libraries bench_compiler
 BENCH_FILTER ?=
 
 BUILD := _build
@@ -43,8 +43,14 @@ EXES := $(BENCHMARKS:%=$(BUILD)/%.exe)
 .SECONDARY:
 all: $(EXES)
 
+# Each benchmark runs in its own process, so that the state a benchmark
+# leaves behind (such as memory the compiler retains) cannot affect others.
 run: $(EXES)
-	@for exe in $(EXES); do $$exe $(BENCH_FILTER) || exit 1; done
+	@for exe in $(EXES); do \
+	  for uri in $$($$exe --list $(BENCH_FILTER)); do \
+	    $$exe "$$uri" || exit 1; \
+	  done; \
+	done
 
 clean:
 	rm -rf $(BUILD)
@@ -76,12 +82,60 @@ $(BUILD)/codspeed.cmx: codspeed/codspeed.ml $(BUILD)/codspeed.cmi
 $(BUILD)/%.cmx: runtime/%.ml $(BUILD)/codspeed.cmx
 	$(COMPILE) -c -o $(CURDIR)/$@ bench/$<
 
+COMPILER_LIBS = -I +compiler-libs -I +unix
+
 $(BUILD)/bench_compiler.cmx: compiler/bench_compiler.ml $(BUILD)/codspeed.cmx
-	$(COMPILE) -I +compiler-libs -c -o $(CURDIR)/$@ bench/$<
+	$(COMPILE) $(COMPILER_LIBS) -c -o $(CURDIR)/$@ bench/$<
+
+# Real libraries vendored in the repository, built from their sources at -O3,
+# as Jane Street builds its programs. The modules of a library are listed so
+# that every implementation comes after those whose .cmx it reads.
+LIBRARY_FLAGS = $(OCAMLOPTFLAGS) -O3 -w -a -alert -all
+OWEE_FILES := unix_intf.ml owee_buf.mli owee_buf.ml owee_form.mli \
+  owee_form.ml owee_debug_line.mli owee_debug_line.ml owee_interval_map.mli \
+  owee_interval_map.ml owee_elf_relocation.mli owee_elf_relocation.ml \
+  owee_elf.mli owee_elf.ml
+MEMTRACE_FILES := buf.mli buf.ml geometric_sampler.mli geometric_sampler.ml \
+  backtrace_codec.mli backtrace_codec.ml location_codec.mli \
+  location_codec.ml trace.mli trace.ml memprof_tracer.mli memprof_tracer.ml \
+  memtrace.mli memtrace.ml
+
+$(BUILD)/owee/owee.cmxa: $(OWEE_FILES:%=$(ROOTDIR)/external/owee/%) | $(BUILD)
+	mkdir -p $(@D)
+	cp $^ $(@D)
+	cd $(@D) && $(OCAMLOPT) $(LIBRARY_FLAGS) -a -o owee.cmxa $(OWEE_FILES)
+
+$(BUILD)/owee_stubs.o: $(ROOTDIR)/external/owee/owee_stubs.c | $(BUILD)
+	$(OCAML_CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/memtrace/memtrace.cmxa: \
+  $(MEMTRACE_FILES:%=$(ROOTDIR)/external/memtrace/src/%) | $(BUILD)
+	mkdir -p $(@D)
+	cp $^ $(@D)
+	cd $(@D) && $(OCAMLOPT) $(LIBRARY_FLAGS) -I +unix -a -o memtrace.cmxa \
+	  $(MEMTRACE_FILES)
+
+# The ELF object read by the owee benchmarks: the instrument-hooks library,
+# which is pinned, so that the input does not change with the compiler.
+$(BUILD)/elf_input.o: $(INSTRUMENT_HOOKS)/dist/core.c | $(BUILD)
+	$(OCAML_CC) $(CFLAGS) $(INSTRUMENT_HOOKS_CFLAGS) -g -c $< -o $@
+
+LIBRARIES = -I $(CURDIR)/$(BUILD)/owee -I $(CURDIR)/$(BUILD)/memtrace \
+  -I +unix -I +str
+
+$(BUILD)/bench_libraries.cmx: runtime/bench_libraries.ml \
+  $(BUILD)/codspeed.cmx $(BUILD)/owee/owee.cmxa $(BUILD)/memtrace/memtrace.cmxa
+	$(COMPILE) -O3 $(LIBRARIES) -c -o $(CURDIR)/$@ bench/$<
+
+$(BUILD)/bench_libraries.exe: $(BUILD)/bench_libraries.cmx $(CODSPEED) \
+  $(BUILD)/owee_stubs.o $(BUILD)/elf_input.o
+	$(OCAMLOPT) $(OCAMLOPTFLAGS) $(LIBRARIES) -o $@ unix.cmxa str.cmxa \
+	  $(BUILD)/owee/owee.cmxa $(BUILD)/owee_stubs.o \
+	  $(BUILD)/memtrace/memtrace.cmxa $(CODSPEED) $<
 
 $(BUILD)/%.exe: $(BUILD)/%.cmx $(CODSPEED)
 	$(OCAMLOPT) $(OCAMLOPTFLAGS) -o $@ $(CODSPEED) $<
 
 $(BUILD)/bench_compiler.exe: $(BUILD)/bench_compiler.cmx $(CODSPEED)
-	$(OCAMLOPT) $(OCAMLOPTFLAGS) -I +compiler-libs -o $@ \
-	  ocamlcommon.cmxa ocamlfrontend.cmxa $(CODSPEED) $<
+	$(OCAMLOPT) $(OCAMLOPTFLAGS) $(COMPILER_LIBS) -o $@ unix.cmxa \
+	  ocamlcommon.cmxa ocamlfrontend.cmxa ocamloptcomp.cmxa $(CODSPEED) $<
