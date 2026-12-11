@@ -75,10 +75,12 @@ jobs:
 
       # The compiler benchmarks compile programs against the installed
       # libraries, so their interfaces and their .cmx files, read for
-      # cross-module optimization, are shipped with the benchmarks.
+      # cross-module optimization, are shipped with the benchmarks, as is the
+      # ELF object read by the owee benchmarks.
       - name: Package the benchmarks
         run: |
           find bench/_build -name '*.exe' > files
+          echo bench/_build/elf_input.o >> files
           find _install/lib/ocaml -name '*.cmi' -o -name '*.cmx' >> files
           tar -cf benchmarks.tar -T files
 
